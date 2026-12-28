@@ -8,6 +8,15 @@ from ..services.ollama import OllamaClient
 router = APIRouter()
 
 
+@router.get("/live", tags=["Health"])
+async def liveness_check() -> dict[str, str]:
+    """Report that the process is serving requests, without checking any dependency.
+
+    Use this for liveness and load balancer probes. /health calls every backing service and can be slow.
+    """
+    return {"status": "alive"}
+
+
 @router.get("/health", response_model=HealthResponse, tags=["Health"])
 async def health_check(settings: SettingsDep, database: DatabaseDep, opensearch_client: OpenSearchDep) -> HealthResponse:
     """Comprehensive health check endpoint for monitoring and load balancer probes.

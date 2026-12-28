@@ -1,3 +1,4 @@
+# Build from the repository root: docker build -f airflow/Dockerfile .
 FROM python:3.12-slim
 
 # Set environment variables
@@ -34,13 +35,26 @@ RUN pip install --no-cache-dir \
     --constraint "${CONSTRAINT_URL}" \
     psycopg2-binary
 
+# CPU-only PyTorch, installed first so docling does not pull in the CUDA builds
+RUN pip install --no-cache-dir torch==2.16.0 torchvision==0.29.2 \
+    --index-url https://download.pytorch.org/whl/cpu
+
 # Copy requirements and install project dependencies
-COPY requirements-airflow.txt /tmp/requirements-airflow.txt
+COPY airflow/requirements-airflow.txt /tmp/requirements-airflow.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-airflow.txt
 
-# Copy and set up entrypoint script
-COPY entrypoint.sh /entrypoint.sh
+# Bake in the Docling models so tasks do not download them at runtime
+ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models
+RUN docling-tools models download -o ${DOCLING_ARTIFACTS_PATH} layout tableformer && \
+    chmod -R a+rX ${DOCLING_ARTIFACTS_PATH}
+
+# Copy and set up entrypoint script (used by Docker Compose only)
+COPY airflow/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
+
+# Application code. Docker Compose bind-mounts over these for local development.
+COPY airflow/dags ${AIRFLOW_HOME}/dags
+COPY src ${AIRFLOW_HOME}/src
 
 # Switch to airflow user and set working directory
 USER airflow

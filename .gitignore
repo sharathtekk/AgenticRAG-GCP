@@ -1,3 +1,4 @@
+.env
 # Python
 __pycache__/
 *.py[cod]
@@ -150,7 +151,6 @@ CLAUDE.md
 .DS_Store
 
 # Docker
-.dockerignore
 
 # Airflow runtime files (generated in airflow/ folder)
 airflow/logs/
@@ -180,3 +180,11 @@ test_data/
 
 
 
+# Terraform (state and variable files can hold private values)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+backend.hcl

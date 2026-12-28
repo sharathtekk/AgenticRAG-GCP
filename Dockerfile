@@ -30,11 +30,18 @@ ENV APP_VERSION=$VERSION
 
 WORKDIR /app
 
-# Copy the virtual environment from the base stage
+RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --create-home app
+
+# Copy the virtual environment from the base stage. Files stay root-owned so the app cannot modify itself.
 COPY --from=base /app /app
+
+# Settings validation creates this directory at startup, so it must be writable
+ENV ARXIV__PDF_CACHE_DIR=/tmp/arxiv_pdfs
 
 # Add virtual environment to PATH
 ENV PATH="/app/.venv/bin:$PATH"
+
+USER 10001:10001
 
 # Run the application
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

@@ -26,6 +26,9 @@ dependencies = [
     "langchain-core>=0.3.0",
     "langchain-community>=0.3.0",
     "langchain-ollama>=0.3.0",
+    # Not imported directly. Listed so [tool.uv.sources] can select the CPU-only builds.
+    "torch>=2.8.0,<2.9",
+    "torchvision>=0.23.0,<0.24",
 ]
 readme = "README.md"
 
@@ -51,6 +54,15 @@ dev = [
 viz = [
     "grandalf>=0.8",
 ]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.ruff]
 line-length = 130

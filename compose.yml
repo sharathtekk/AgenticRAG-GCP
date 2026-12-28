@@ -101,8 +101,8 @@ services:
 
   airflow:
     build: 
-      context: ./airflow
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: airflow/Dockerfile
     container_name: rag-airflow
     # user: "50000:0"  # Uncomment for WSL/Ubuntu, comment out for Mac
     depends_on:

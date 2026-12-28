@@ -453,41 +453,44 @@ class ArxivClient:
         # Respect rate limits
         await asyncio.sleep(self.rate_limit_delay)
 
-        for attempt in range(max_retries):
-            try:
-                async with httpx.AsyncClient(timeout=float(self.timeout_seconds)) as client:
-                    async with client.stream("GET", url) as response:
-                        response.raise_for_status()
-                        with open(path, "wb") as f:
-                            async for chunk in response.aiter_bytes():
-                                f.write(chunk)
-                logger.info(f"Successfully downloaded to {path.name}")
-                return True
+        # Download to a side file so an interrupted download is never mistaken for a cached PDF
+        partial_path = path.with_name(f"{path.name}.part")
 
-            except httpx.TimeoutException as e:
-                if attempt < max_retries - 1:
-                    wait_time = self._settings.download_retry_delay_base * (attempt + 1)
-                    logger.warning(f"PDF download timeout (attempt {attempt + 1}/{max_retries}): {e}")
-                    logger.info(f"Retrying in {wait_time}s...")
-                    await asyncio.sleep(wait_time)
-                else:
-                    logger.error(f"PDF download failed after {max_retries} attempts due to timeout: {e}")
-                    raise PDFDownloadTimeoutError(f"PDF download timed out after {max_retries} attempts: {e}")
-            except httpx.HTTPError as e:
-                if attempt < max_retries - 1:
-                    wait_time = self._settings.download_retry_delay_base * (attempt + 1)  # Exponential backoff
-                    logger.warning(f"Download failed (attempt {attempt + 1}/{max_retries}): {e}")
-                    logger.info(f"Retrying in {wait_time}s...")
-                    await asyncio.sleep(wait_time)
-                else:
-                    logger.error(f"Failed after {max_retries} attempts: {e}")
-                    raise PDFDownloadException(f"PDF download failed after {max_retries} attempts: {e}")
-            except Exception as e:
-                logger.error(f"Unexpected download error: {e}")
-                raise PDFDownloadException(f"Unexpected error during PDF download: {e}")
+        try:
+            for attempt in range(max_retries):
+                try:
+                    async with httpx.AsyncClient(timeout=float(self.timeout_seconds)) as client:
+                        async with client.stream("GET", url) as response:
+                            response.raise_for_status()
+                            with open(partial_path, "wb") as f:
+                                async for chunk in response.aiter_bytes():
+                                    f.write(chunk)
+                    partial_path.replace(path)
+                    logger.info(f"Successfully downloaded to {path.name}")
+                    return True
 
-        # Clean up partial download
-        if path.exists():
-            path.unlink()
+                except httpx.TimeoutException as e:
+                    if attempt < max_retries - 1:
+                        wait_time = self._settings.download_retry_delay_base * (attempt + 1)
+                        logger.warning(f"PDF download timeout (attempt {attempt + 1}/{max_retries}): {e}")
+                        logger.info(f"Retrying in {wait_time}s...")
+                        await asyncio.sleep(wait_time)
+                    else:
+                        logger.error(f"PDF download failed after {max_retries} attempts due to timeout: {e}")
+                        raise PDFDownloadTimeoutError(f"PDF download timed out after {max_retries} attempts: {e}")
+                except httpx.HTTPError as e:
+                    if attempt < max_retries - 1:
+                        wait_time = self._settings.download_retry_delay_base * (attempt + 1)  # Exponential backoff
+                        logger.warning(f"Download failed (attempt {attempt + 1}/{max_retries}): {e}")
+                        logger.info(f"Retrying in {wait_time}s...")
+                        await asyncio.sleep(wait_time)
+                    else:
+                        logger.error(f"Failed after {max_retries} attempts: {e}")
+                        raise PDFDownloadException(f"PDF download failed after {max_retries} attempts: {e}")
+                except Exception as e:
+                    logger.error(f"Unexpected download error: {e}")
+                    raise PDFDownloadException(f"Unexpected error during PDF download: {e}")
+        finally:
+            partial_path.unlink(missing_ok=True)
 
         return False
