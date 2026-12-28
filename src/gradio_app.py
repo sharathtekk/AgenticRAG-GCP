@@ -36,7 +36,7 @@ async def stream_response(
 
     try:
         url = f"{API_BASE_URL}/stream"
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=300.0) as client:
             async with client.stream("POST", url, json=payload, headers={"Accept": "text/plain"}) as response:
                 if response.status_code != 200:
                     yield f"Error: API returned status {response.status_code}"
