@@ -35,11 +35,14 @@ services:
   redis:
     image: redis:7-alpine
     container_name: rag-redis
+    environment:
+      REDIS_PASSWORD: ${REDIS__PASSWORD}
+      REDISCLI_AUTH: ${REDIS__PASSWORD}
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass \"$${REDIS_PASSWORD}\""]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -298,7 +301,7 @@ services:
       LANGFUSE_INIT_USER_NAME: "Admin User"
       LANGFUSE_INIT_USER_PASSWORD: "admin123"
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:3000/api/public/health || exit 1"]
+      test: ["CMD", "node", "-e", "fetch('http://' + require('os').hostname() + ':3000/api/public/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -346,27 +349,43 @@ services:
       - rag-network
 
   langfuse-minio:
-    image: docker.io/minio/minio
+    image: rustfs/rustfs:latest
     container_name: rag-langfuse-minio
     restart: unless-stopped
-    entrypoint: sh
-    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    depends_on:
+      langfuse-minio-init:
+        condition: service_completed_successfully
     environment:
-      - MINIO_ROOT_USER=langfuse_minio
-      - MINIO_ROOT_PASSWORD=langfuse_minio_secret
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${LANGFUSE_MINIO_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${LANGFUSE_MINIO_SECRET_KEY}
+      RUSTFS_OBS_LOG_DIRECTORY: /logs
     ports:
       - "9090:9000"
       - "9091:9001"
     volumes:
-      - langfuse_v3_minio_data:/data
+      - rustfs_data:/data
+      - rustfs_logs:/logs
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 5s
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health/ready || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     networks:
       - rag-network
+
+  langfuse-minio-init:
+    image: alpine:3.24
+    network_mode: none
+    restart: "no"
+    command: ["sh", "-c", "chown -R 10001:10001 /data /logs"]
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
 
 
 volumes:
@@ -378,6 +397,8 @@ volumes:
   redis_data:
   langfuse_v3_postgres_data:
   langfuse_v3_minio_data:
+  rustfs_data:
+  rustfs_logs:
 
 networks:
   rag-network:
