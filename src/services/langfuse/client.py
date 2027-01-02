@@ -8,6 +8,7 @@ from src.config import Settings
 logger = logging.getLogger(__name__)
 
 
+# Story 6.1: rewritten to use methods that exist in the installed Langfuse library (3.9.0).
 class LangfuseTracer:
     """Wrapper for the Langfuse v3 client.
 
@@ -36,6 +37,7 @@ class LangfuseTracer:
         else:
             logger.info("Langfuse tracing disabled or missing credentials")
 
+    # Story 6.1: added. The agent's steps called this and end_span(), which did not exist, so their details were lost.
     def create_span(
         self,
         trace: Any = None,
@@ -103,6 +105,8 @@ class LangfuseTracer:
             logger.error(f"Error ending span: {e}")
 
     @contextmanager
+    # Story 6.1: client.span() does not exist in this library, so /ask and /stream recorded nothing.
+    # Spans are passed their parent instead of being made "current", which is safe across streaming yields.
     def start_span(
         self,
         name: str,
@@ -124,6 +128,7 @@ class LangfuseTracer:
         finally:
             self.end_span(span)
 
+    # Story 6.1: added to set the trace's user, session, input and output.
     def update_trace(self, span, **values):
         """Set trace-wide values (name, user_id, session_id, input, output, metadata)."""
         if not span:
@@ -135,6 +140,7 @@ class LangfuseTracer:
             logger.error(f"Error updating trace: {e}")
 
     @contextmanager
+    # Story 6.1: now opens a real root span, so agent steps and model calls join one trace.
     def trace_langgraph_agent(self, name: str, input_data: Any = None, metadata: Optional[Dict[str, Any]] = None):
         """
         Root span for one agent run. It is the current span inside the block, so the
@@ -170,11 +176,13 @@ class LangfuseTracer:
         try:
             from langfuse.langchain import CallbackHandler
 
+            # Story 6.1: the old arguments are not accepted by this library version.
             return CallbackHandler(public_key=self.settings.public_key)
         except Exception as e:
             logger.error(f"Error creating CallbackHandler: {e}")
             return None
 
+    # Story 6.1: read the ID from the span, so it can be returned for feedback.
     def get_trace_id(self, trace=None) -> Optional[str]:
         """Trace ID of the given span, used to attach feedback later."""
         return getattr(trace, "trace_id", None) if self.client else None
@@ -203,6 +211,7 @@ class LangfuseTracer:
             return False
 
         try:
+            # Story 6.1: client.score() does not exist, so feedback failed. create_score() queues it in the background.
             self.client.create_score(trace_id=trace_id, name=name, value=score, comment=comment)
             logger.info(f"Submitted feedback for trace {trace_id}: score={score}")
             return True

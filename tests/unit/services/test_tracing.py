@@ -1,3 +1,4 @@
+# Story 6.1: added. The earlier tracer test passed although nothing was being traced.
 """Tracing tests against the real Langfuse library.
 
 Spans are recorded in memory. The configured host is a local socket that accepts

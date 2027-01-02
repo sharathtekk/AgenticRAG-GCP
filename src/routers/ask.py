@@ -32,6 +32,7 @@ async def _prepare_chunks_and_sources(
             try:
                 query_embedding = await embeddings_service.embed_query(request.query)
                 logger.info("Generated query embedding for hybrid search")
+                # Story 6.1: success is set only when the embedding worked.
                 rag_tracer.tracer.update_span(embedding_span, output={"success": True})
             except Exception as e:
                 logger.warning(f"Failed to generate embeddings, falling back to BM25: {e}")
@@ -100,6 +101,7 @@ async def ask_question(
                     cached_response = await cache_client.find_cached_response(request)
                     if cached_response:
                         logger.info("Returning cached response for exact query match")
+                        # Story 6.1: a cached answer is traced with its output.
                         rag_tracer.end_request(trace, cached_response.answer, time.time() - start_time)
                         return cached_response
                 except Exception as e:
@@ -192,6 +194,7 @@ async def ask_question_stream(
                         cached_response = await cache_client.find_cached_response(request)
                         if cached_response:
                             logger.info("Returning cached response for exact streaming query match")
+                            # Story 6.1: a cached answer is traced with its output.
                             rag_tracer.end_request(trace, cached_response.answer, time.time() - start_time)
 
                             # Send metadata first (same format as non-cached)
@@ -218,6 +221,7 @@ async def ask_question_stream(
                 )
 
                 if not chunks:
+                    # Story 6.1: record the outcome when the search finds nothing.
                     rag_tracer.end_request(trace, "No relevant information found.", time.time() - start_time)
                     yield f"data: {json.dumps({'answer': 'No relevant information found.', 'sources': [], 'done': True})}\n\n"
                     return

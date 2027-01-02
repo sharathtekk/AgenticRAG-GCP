@@ -18,6 +18,7 @@ class RAGTracer:
         """Main request trace context manager."""
         metadata = {"user_id": user_id, "session_id": f"session_{user_id}", "simplified_tracing": True}
         with self.tracer.start_span(name="rag_request", input_data={"query": query}, metadata=metadata) as trace:
+            # Story 6.1: name the trace and record who asked. The flush() that made each request wait is removed.
             self.tracer.update_trace(
                 trace, name="rag_request", user_id=user_id, session_id=f"session_{user_id}", input={"query": query}
             )
@@ -28,12 +29,14 @@ class RAGTracer:
         """Query embedding operation with timing."""
         start_time = time.time()
         with self.tracer.start_span(
+            # Story 6.1: each step passes parent=trace, so a request appears as one trace.
             name="query_embedding", input_data={"query": query, "query_length": len(query)}, parent=trace
         ) as span:
             try:
                 yield span
             finally:
                 duration = time.time() - start_time
+                # Story 6.1: record only the duration, so a failed embedding is no longer overwritten as successful.
                 self.tracer.update_span(span, metadata={"embedding_duration_ms": round(duration * 1000, 2)})
 
     @contextmanager
@@ -81,6 +84,7 @@ class RAGTracer:
     def trace_generation(self, trace, model: str, prompt: str):
         """LLM generation with timing."""
         with self.tracer.start_span(
+            # Story 6.1: recorded as a generation with its model, so Langfuse shows it as a model call.
             name="llm_generation",
             input_data=prompt,
             metadata={"prompt_length": len(prompt)},
@@ -104,4 +108,5 @@ class RAGTracer:
 
         output = {"answer": response, "total_duration_seconds": round(total_duration, 3), "response_length": len(response)}
         self.tracer.update_span(trace, output=output)
+        # Story 6.1: also show the answer on the trace itself.
         self.tracer.update_trace(trace, output=output)

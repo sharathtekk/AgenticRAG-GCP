@@ -187,6 +187,7 @@ class AgenticRAGService:
             raise ValueError("Query cannot be empty")
 
         try:
+            # Story 6.1: the tracer opens and closes the root span, so it is no longer ended twice.
             if not self.langfuse_tracer:
                 return await self._run_workflow(query, model_to_use, user_id, None)
 
@@ -256,6 +257,7 @@ class AgenticRAGService:
 
             # Trace graph steps and model calls under the current request span
             if trace:
+                # Story 6.1: the handler comes from the tracer, tied to its configured keys.
                 callback_handler = self.langfuse_tracer.get_callback_handler()
                 if callback_handler:
                     config["callbacks"] = [callback_handler]
@@ -283,6 +285,7 @@ class AgenticRAGService:
                     "reasoning_steps": reasoning_steps,
                     "execution_time": execution_time,
                 }
+                # Story 6.1: record the result without flush(), which made the request wait.
                 self.langfuse_tracer.update_span(trace, output=output)
                 self.langfuse_tracer.update_trace(trace, output=output)
 
@@ -302,6 +305,7 @@ class AgenticRAGService:
                 "retrieval_attempts": retrieval_attempts,
                 "rewritten_query": result.get("rewritten_query"),
                 "execution_time": execution_time,
+                # Story 6.1: returned so that feedback can be attached to this answer.
                 "trace_id": self.langfuse_tracer.get_trace_id(trace) if trace else None,
                 "guardrail_score": result.get("guardrail_result").score if result.get("guardrail_result") else None,
             }

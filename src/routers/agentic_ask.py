@@ -80,6 +80,7 @@ async def submit_feedback(
         HTTPException: If feedback submission fails
     """
     try:
+        # Story 6.1: also return 503 when tracing is off or has no keys. Feedback no longer waits on flush().
         if not langfuse_tracer or not langfuse_tracer.client:
             raise HTTPException(
                 status_code=503,
