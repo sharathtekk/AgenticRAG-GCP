@@ -3,7 +3,6 @@ import time
 from typing import Dict, List, Optional
 
 from langchain_core.messages import HumanMessage
-from langfuse.langchain import CallbackHandler
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
@@ -187,10 +186,10 @@ class AgenticRAGService:
             logger.error("Empty query received")
             raise ValueError("Query cannot be empty")
 
-        # Create trace if Langfuse is enabled (v3 SDK)
-        trace = None
-        if self.langfuse_tracer and self.langfuse_tracer.client:
-            logger.info("Creating Langfuse trace (v3 SDK)")
+        try:
+            if not self.langfuse_tracer:
+                return await self._run_workflow(query, model_to_use, user_id, None)
+
             metadata = {
                 "env": self.graph_config.settings.environment,
                 "service": "agentic_rag",
@@ -198,29 +197,18 @@ class AgenticRAGService:
                 "use_hybrid": self.graph_config.use_hybrid,
                 "model": model_to_use,
             }
-            # V3 SDK: Use start_as_current_span - will be used with 'with' statement
-            trace = self.langfuse_tracer.client.start_as_current_span(
-                name="agentic_rag_request",
-            )
-
-        # Use proper context manager pattern
-        async def _execute_with_trace():
-            """Execute the workflow with or without tracing context."""
-            if trace is not None:
-                with trace as trace_obj:
-                    trace_obj.update(
-                        input={"query": query},
-                        metadata=metadata,
-                        user_id=user_id,
-                        session_id=f"session_{user_id}",
-                    )
-                    logger.debug(f"Trace created: {trace_obj}")
-                    return await self._run_workflow(query, model_to_use, user_id, trace_obj)
-            else:
-                return await self._run_workflow(query, model_to_use, user_id, None)
-
-        try:
-            return await _execute_with_trace()
+            with self.langfuse_tracer.trace_langgraph_agent(
+                name="agentic_rag_request", input_data={"query": query}, metadata=metadata
+            ) as trace:
+                self.langfuse_tracer.update_trace(
+                    trace,
+                    name="agentic_rag_request",
+                    user_id=user_id,
+                    session_id=f"session_{user_id}",
+                    input={"query": query},
+                    metadata=metadata,
+                )
+                return await self._run_workflow(query, model_to_use, user_id, trace)
         except Exception as e:
             logger.error(f"Error in Agentic RAG execution: {str(e)}")
             logger.exception("Full traceback:")
@@ -266,18 +254,11 @@ class AgenticRAGService:
             # Create config with CallbackHandler if Langfuse is enabled (v3 SDK)
             config = {"thread_id": f"user_{user_id}_session_{int(time.time())}"}
 
-            # Add CallbackHandler for automatic LLM tracing
-            # IMPORTANT: CallbackHandler automatically inherits the current span context
-            # Since we're inside start_as_current_span, it will be linked automatically
-            if self.langfuse_tracer and trace:
-                try:
-                    # V3 SDK: CallbackHandler() automatically uses current trace context
-                    # No need to pass trace explicitly - it's handled by context propagation
-                    callback_handler = CallbackHandler()
+            # Trace graph steps and model calls under the current request span
+            if trace:
+                callback_handler = self.langfuse_tracer.get_callback_handler()
+                if callback_handler:
                     config["callbacks"] = [callback_handler]
-                    logger.info("✓ CallbackHandler added (will auto-link to current trace)")
-                except Exception as e:
-                    logger.warning(f"Failed to create CallbackHandler: {e}")
 
             result = await self.graph.ainvoke(
                 state_input,
@@ -294,19 +275,16 @@ class AgenticRAGService:
             retrieval_attempts = result.get("retrieval_attempts", 0)
             reasoning_steps = self._extract_reasoning_steps(result)
 
-            # Update trace (cleanup handled by context manager)
             if trace:
-                trace.update(
-                    output={
-                        "answer": answer,
-                        "sources_count": len(sources),
-                        "retrieval_attempts": retrieval_attempts,
-                        "reasoning_steps": reasoning_steps,
-                        "execution_time": execution_time,
-                    }
-                )
-                trace.end()
-                self.langfuse_tracer.flush()
+                output = {
+                    "answer": answer,
+                    "sources_count": len(sources),
+                    "retrieval_attempts": retrieval_attempts,
+                    "reasoning_steps": reasoning_steps,
+                    "execution_time": execution_time,
+                }
+                self.langfuse_tracer.update_span(trace, output=output)
+                self.langfuse_tracer.update_trace(trace, output=output)
 
             logger.info("=" * 80)
             logger.info("Agentic RAG Request Completed Successfully")
@@ -324,6 +302,7 @@ class AgenticRAGService:
                 "retrieval_attempts": retrieval_attempts,
                 "rewritten_query": result.get("rewritten_query"),
                 "execution_time": execution_time,
+                "trace_id": self.langfuse_tracer.get_trace_id(trace) if trace else None,
                 "guardrail_score": result.get("guardrail_result").score if result.get("guardrail_result") else None,
             }
 
@@ -331,11 +310,8 @@ class AgenticRAGService:
             logger.error(f"Error in workflow execution: {str(e)}")
             logger.exception("Full traceback:")
 
-            # Update trace with error (cleanup handled by context manager)
             if trace:
-                trace.update(output={"error": str(e)}, level="ERROR")
-                trace.end()
-                self.langfuse_tracer.flush()
+                self.langfuse_tracer.update_span(trace, output={"error": str(e)}, level="ERROR")
 
             raise
 

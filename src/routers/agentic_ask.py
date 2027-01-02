@@ -80,7 +80,7 @@ async def submit_feedback(
         HTTPException: If feedback submission fails
     """
     try:
-        if not langfuse_tracer:
+        if not langfuse_tracer or not langfuse_tracer.client:
             raise HTTPException(
                 status_code=503,
                 detail="Langfuse tracing is disabled. Cannot submit feedback."
@@ -93,9 +93,6 @@ async def submit_feedback(
         )
 
         if success:
-            # Flush to ensure feedback is sent immediately
-            langfuse_tracer.flush()
-
             return FeedbackResponse(
                 success=True,
                 message="Feedback recorded successfully"
